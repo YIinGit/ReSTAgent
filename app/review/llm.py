@@ -177,7 +177,8 @@ class Client:
         req.add_header("Content-Type", "application/json")
         req.add_header("Accept", "text/event-stream")
         req.add_header("Authorization", "Bearer " + self.api_key)
-        parts: list[str] = []
+        content_parts: list[str] = []
+        reasoning_parts: list[str] = []
         usage = None
         try:
             with urllib.request.urlopen(req, timeout=(self.timeout_override or self.timeout)) as resp:
@@ -204,8 +205,11 @@ class Client:
                     if not choices:
                         continue
                     delta = (choices[0] or {}).get("delta") or {}
-                    piece = delta.get("content") or delta.get("reasoning_content") or ""
-                    if piece:
+                    # 两类增量都实时展示，但思考过程不能混入待解析的正文。
+                    for key, parts in (("reasoning_content", reasoning_parts), ("content", content_parts)):
+                        piece = delta.get(key)
+                        if not piece:
+                            continue
                         text = str(piece)
                         parts.append(text)
                         try:
@@ -228,8 +232,9 @@ class Client:
         except (OSError, ValueError) as e:
             raise _StreamFallback(str(e))
 
-        content = "".join(parts).strip()
-        if not content:
+        content = "".join(content_parts).strip()
+        reasoning = "".join(reasoning_parts).strip()
+        if not content and not reasoning:
             raise _StreamFallback("流式输出为空")
         if usage:
             self._count({"usage": usage})
@@ -237,10 +242,10 @@ class Client:
             # 服务端没回 usage：按字符数粗估，并在界面标注「估算」
             prompt_chars = sum(len(str(m.get("content") or "")) for m in messages)
             self.usage["prompt_tokens"] += int(prompt_chars / 1.6)
-            self.usage["completion_tokens"] += int(len(content) / 1.6)
+            self.usage["completion_tokens"] += int((len(content) + len(reasoning)) / 1.6)
             self.usage["calls"] += 1
             self.usage["estimated"] = int(self.usage.get("estimated") or 0) + 1
-        return content
+        return content or reasoning
 
     def _count(self, data: dict):
         u = data.get("usage") or {}
