@@ -388,6 +388,8 @@ class Reviewer:
                 pre, q2, a2 = _shrink(cur, after)
                 if q2 and q2 != cur:
                     start, end, after = start + pre, start + pre + len(q2), a2
+                    if not a2:  # 收窄后只剩删除，空替换会在导出时降级为批注
+                        action = "delete"
                     self.shrunk += 1
             if action in ("replace", "delete", "insert") and start == end and action != "insert":
                 action = "comment_only"
